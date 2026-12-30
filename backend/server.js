@@ -4,6 +4,8 @@ import mongoose from "mongoose";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
+import authRoutes from "./src/routes/authRoutes.js";
+import requireAuth from "./src/middleware/requireAuth.js";
 import studentRoutes from "./src/routes/studentRoutes.js";
 
 const app = express();
@@ -14,6 +16,11 @@ app.set("trust proxy", 1);
 
 if (!process.env.MONGODB_URI) {
   console.error("MONGODB_URI is missing. Add it to backend/.env");
+  process.exit(1);
+}
+
+if (!process.env.JWT_SECRET || Buffer.byteLength(process.env.JWT_SECRET, "utf8") < 32) {
+  console.error("JWT_SECRET is missing or too short. Set a random secret of at least 32 bytes.");
   process.exit(1);
 }
 
@@ -39,7 +46,8 @@ app.get("/", (_req, res) => {
 app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", database: mongoose.connection.readyState === 1 ? "connected" : "disconnected" });
 });
-app.use("/api/students", studentRoutes);
+app.use("/api/auth", rateLimit({ windowMs: 15 * 60 * 1000, limit: 10 }), authRoutes);
+app.use("/api/students", requireAuth, studentRoutes);
 
 app.use((req, res) => res.status(404).json({ message: `Route not found: ${req.method} ${req.originalUrl}` }));
 app.use((err, _req, res, _next) => {

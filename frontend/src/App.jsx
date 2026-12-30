@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
-import api from "./api.js";
+import api, { setAuthToken } from "./api.js";
 
 const emptyForm = { name: "", email: "", course: "", year: "1", phone: "" };
+const emptyAuthForm = { email: "", password: "" };
 
 export default function App() {
   const [students, setStudents] = useState([]);
   const [form, setForm] = useState(emptyForm);
+  const [authForm, setAuthForm] = useState(emptyAuthForm);
+  const [authMode, setAuthMode] = useState("register");
+  const [token, setToken] = useState(null);
+  const [currentUser, setCurrentUser] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -24,17 +29,57 @@ export default function App() {
     } finally { setLoading(false); }
   }
 
-  useEffect(() => { loadStudents(""); }, []);
-
   useEffect(() => {
-    const timer = setTimeout(() => loadStudents(search), 300);
+    if (!token) {
+      setStudents([]);
+      setLoading(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => loadStudents(search), 250);
     return () => clearTimeout(timer);
-  }, [search]);
+  }, [search, token]);
 
   const total = useMemo(() => students.length, [students]);
 
+  function handleAuthChange(event) {
+    setAuthForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+  }
+
   function handleChange(event) {
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+  }
+
+  async function handleAuthSubmit(event) {
+    event.preventDefault();
+    setSaving(true); setError(""); setNotice("");
+    try {
+      const { data } = await api.post(`/auth/${authMode}`, authForm);
+      setAuthToken(data.token);
+      setToken(data.token);
+      setCurrentUser(data.user);
+      setAuthForm(emptyAuthForm);
+    } catch (err) {
+      setError(err.response?.data?.message || "Unable to authenticate.");
+    } finally { setSaving(false); }
+  }
+
+  function handleLogout() {
+    setAuthToken(null);
+    setToken(null);
+    setCurrentUser(null);
+    setStudents([]);
+    setSearch("");
+    setForm(emptyForm);
+    setEditingId(null);
+    setNotice("");
+    setError("");
+  }
+
+  function switchAuthMode(mode) {
+    setAuthMode(mode);
+    setAuthForm(emptyAuthForm);
+    setError("");
+    setNotice("");
   }
 
   function startEdit(student) {
@@ -89,13 +134,32 @@ export default function App() {
     <main className="page">
       <header className="hero">
         <div><p className="eyebrow">MERN STACK • CRUD PROJECT</p><h1>Student Management</h1>
-          <p className="subtitle">Create, view, update and delete student records.</p></div>
-        <div className="total"><strong>{total}</strong><span>Students shown</span></div>
+          <p className="subtitle">{token ? "Create, view, update and delete student records." : "Sign in to manage student records."}</p></div>
+        {token ? <div className="account-controls"><span>{currentUser?.email}</span>
+          <button className="button secondary" type="button" onClick={handleLogout}>Log out</button></div> :
+          <div className="total"><strong>JWT</strong><span>Sign in required</span></div>}
       </header>
 
       {error && <div className="alert error" role="alert">{error}</div>}
       {notice && <div className="alert success" role="status">{notice}</div>}
 
+      {!token ? (
+        <section className="panel auth-panel">
+          <div className="section-heading"><div><p className="eyebrow">ACCOUNT</p>
+            <h2>{authMode === "register" ? "Create your account" : "Welcome back"}</h2></div></div>
+          <form onSubmit={handleAuthSubmit} className="auth-form">
+            <label>Email address<input name="email" type="email" autoComplete="email" value={authForm.email} onChange={handleAuthChange} maxLength="120" required placeholder="you@example.com" /></label>
+            <label>Password<input name="password" type="password" autoComplete={authMode === "register" ? "new-password" : "current-password"} value={authForm.password} onChange={handleAuthChange} minLength="8" maxLength="72" required placeholder="At least 8 characters" /></label>
+            <button className="button primary" disabled={saving}>{saving ? "Please wait..." : authMode === "register" ? "Create account" : "Log in"}</button>
+          </form>
+          <p className="auth-switch">
+            {authMode === "register" ? "Already registered?" : "Need an account?"}{" "}
+            <button type="button" className="text-button" onClick={() => switchAuthMode(authMode === "register" ? "login" : "register")}>
+              {authMode === "register" ? "Log in" : "Create one"}
+            </button>
+          </p>
+        </section>
+      ) : <>
       <section className="panel">
         <div className="section-heading"><div><p className="eyebrow">STUDENT DETAILS</p>
           <h2>{editingId ? "Update student" : "Add a student"}</h2></div>
@@ -129,6 +193,7 @@ export default function App() {
                 <button className="button small danger" onClick={() => deleteStudent(student)}>Delete</button></div></td>
             </tr>)}</tbody></table></div>}
       </section>
+      </>}
       <footer>Student Management System · React · Express · MongoDB</footer>
     </main>
   );
